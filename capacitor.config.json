@@ -1,0 +1,8 @@
+{
+  "appId": "kr.cbt.wrongnotes",
+  "appName": "문제 CBT",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  }
+}

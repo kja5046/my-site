@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">문제 CBT</string>
+    <string name="title_activity_main">문제 CBT</string>
+    <string name="package_name">kr.cbt.wrongnotes</string>
+    <string name="custom_url_scheme">kr.cbt.wrongnotes</string>
+</resources>
