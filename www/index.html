@@ -132,6 +132,7 @@
   .numgrid button.done{background:var(--muted);color:var(--sub)}
   .numgrid button.ok{border-color:var(--ok);color:var(--ok);background:var(--ok-bg)}
   .numgrid button.no{border-color:var(--bad);color:var(--bad);background:var(--bad-bg)}
+  .pickhead{display:flex;align-items:center;justify-content:space-between;margin:14px 0 6px}
   .findrow{display:flex;gap:8px;align-items:center}
   .findrow input{flex:1}
   .hit{display:block;width:100%;text-align:left;border:1px solid var(--border);background:#fff;
@@ -412,7 +413,7 @@ if ('serviceWorker' in navigator){
 
 let questions = [];
 let qmeta = null;
-let quizSel = { subject:'', exam:'', category:'', mode:'study', size:0, shuffle:false, find:'' };
+let quizSel = { subject:'', exam:'', category:'', mode:'study', size:0, shuffle:false, find:'', showGrid:false };
 
 const blobToDataURL = blob => new Promise((res, rej) => {
   const r = new FileReader();
@@ -567,7 +568,10 @@ async function renderQuiz(){
     </div>
     <div id="dlBox"></div>
 
-    <label class="lb2">문항 고르기</label>
+    <div class="pickhead">
+      <label class="lb2" style="margin:0">문항 고르기</label>
+      <button class="link" id="gridToggle">${quizSel.showGrid ? '번호 접기' : '번호 보기'}</button>
+    </div>
     <div class="findrow">
       <input class="field" id="qFind" placeholder="문항 번호 또는 지문 검색" value="${esc(quizSel.find)}" />
       ${quizSel.find ? '<button class="btn sec" id="qClear">지우기</button>' : ''}
@@ -599,6 +603,7 @@ async function renderQuiz(){
       String(q.question_number || '').includes(kw) ||
       (q.content || '').toLowerCase().includes(kw));
     const box = document.getElementById('pickBox');
+    if (!kw && !quizSel.showGrid){ box.innerHTML = ''; return; }
 
     if (!matched.length){
       box.innerHTML = '<p class="hint">찾는 문항이 없어요.</p>';
@@ -620,13 +625,20 @@ async function renderQuiz(){
         return `<button data-k="${k}" class="${marked ? 'marked' : ''}"
           title="${esc((q.content || '').slice(0, 60))}">${esc(q.question_number || (k + 1))}</button>`;
       }).join('')}</div>
-      <p class="hint">빨간 점은 전에 틀려서 오답노트에 있는 문항이에요. 누르면 그 문제부터 풀립니다.</p>`;
+      ${pool.some(q => notes.some(n => n.question_id === q.id))
+        ? '<p class="hint">빨간 점 = 오답노트에 있는 문항</p>' : ''}`;
     }
     box.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
       startQuiz(pool, quizSel.mode, rangeLabel(), Number(b.dataset.k));
     });
   };
   paintPicker();
+
+  document.getElementById('gridToggle').onclick = () => {
+    quizSel.showGrid = !quizSel.showGrid;
+    document.getElementById('gridToggle').textContent = quizSel.showGrid ? '번호 접기' : '번호 보기';
+    paintPicker();
+  };
 
   let findTimer = null;
   findInput.oninput = e => {
