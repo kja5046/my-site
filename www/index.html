@@ -122,6 +122,22 @@
   .result-big .score{font-size:40px;font-weight:700;letter-spacing:-.02em}
 
   .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:24px;background:#242424;color:#fff;padding:10px 16px;border-radius:999px;font-size:13.5px;z-index:99;box-shadow:var(--shadow);max-width:90vw;text-align:center}
+  .numgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:6px;margin-top:10px}
+  .numgrid button{border:1px solid var(--border);background:#fff;border-radius:8px;padding:10px 2px;
+    font-size:13.5px;cursor:pointer;position:relative;line-height:1.2}
+  .numgrid button:hover{background:var(--muted)}
+  .numgrid button.marked::after{content:'';position:absolute;top:4px;right:4px;width:5px;height:5px;
+    border-radius:50%;background:var(--bad)}
+  .numgrid button.cur{box-shadow:0 0 0 2px #242424;font-weight:700}
+  .numgrid button.done{background:var(--muted);color:var(--sub)}
+  .numgrid button.ok{border-color:var(--ok);color:var(--ok);background:var(--ok-bg)}
+  .numgrid button.no{border-color:var(--bad);color:var(--bad);background:var(--bad-bg)}
+  .findrow{display:flex;gap:8px;align-items:center}
+  .findrow input{flex:1}
+  .hit{display:block;width:100%;text-align:left;border:1px solid var(--border);background:#fff;
+    border-radius:8px;padding:10px 12px;margin-bottom:6px;cursor:pointer;font-size:13.5px;line-height:1.5}
+  .hit:hover{background:var(--muted)}
+  .hit b{font-size:12px;color:var(--sub)}
   nav.tabs{border-bottom:1px solid var(--border);display:flex;gap:2px;padding:0 calc(16px + var(--sar)) 0 calc(16px + var(--sal));max-width:960px;margin:0 auto}
   nav.tabs button{border:none;background:none;padding:13px 14px;font-size:14.5px;font-weight:600;
     color:var(--sub2);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
@@ -396,7 +412,7 @@ if ('serviceWorker' in navigator){
 
 let questions = [];
 let qmeta = null;
-let quizSel = { subject:'', exam:'', category:'', mode:'study', size:0, shuffle:false };
+let quizSel = { subject:'', exam:'', category:'', mode:'study', size:0, shuffle:false, find:'' };
 
 const blobToDataURL = blob => new Promise((res, rej) => {
   const r = new FileReader();
@@ -450,11 +466,27 @@ async function downloadQuestions(onStep){
 }
 
 const uniq = (arr) => [...new Set(arr.filter(Boolean))].sort();
+
+/* IndexedDB는 id(uuid) 순서로 돌려주므로 문항 순서가 뒤섞인다.
+   과목 → 회차 → 문항번호(숫자 우선) 순으로 바로잡는다. */
+const numOf = v => {
+  const m = String(v ?? '').match(/\d+/);
+  return m ? Number(m[0]) : Number.POSITIVE_INFINITY;
+};
+function sortQuestions(arr){
+  return arr.slice().sort((a, b) =>
+    String(a.subject || '').localeCompare(String(b.subject || ''), 'ko') ||
+    String(a.exam || '').localeCompare(String(b.exam || ''), 'ko') ||
+    numOf(a.question_number) - numOf(b.question_number) ||
+    String(a.question_number || '').localeCompare(String(b.question_number || ''), 'ko') ||
+    String(a.id).localeCompare(String(b.id)));
+}
+
 function quizPool(){
-  return questions.filter(q =>
+  return sortQuestions(questions.filter(q =>
     (!quizSel.subject  || q.subject  === quizSel.subject) &&
     (!quizSel.exam     || q.exam     === quizSel.exam) &&
-    (!quizSel.category || q.category === quizSel.category));
+    (!quizSel.category || q.category === quizSel.category)));
 }
 function rangeLabel(){
   return [quizSel.subject || '전체 과목', quizSel.exam, quizSel.category].filter(Boolean).join(' · ');
@@ -535,6 +567,13 @@ async function renderQuiz(){
     </div>
     <div id="dlBox"></div>
 
+    <label class="lb2">문항 고르기</label>
+    <div class="findrow">
+      <input class="field" id="qFind" placeholder="문항 번호 또는 지문 검색" value="${esc(quizSel.find)}" />
+      ${quizSel.find ? '<button class="btn sec" id="qClear">지우기</button>' : ''}
+    </div>
+    <div id="pickBox"></div>
+
     ${recent.length ? `<h3 class="sec-h">최근 풀이 기록</h3>
       ${recent.slice(0, 6).map(a => `
         <div class="rec">
@@ -551,6 +590,52 @@ async function renderQuiz(){
   on('[data-size]',  b => { if (!b.disabled){ quizSel.size = Number(b.dataset.size); renderQuiz(); } });
   on('[data-shuffle]', () => { quizSel.shuffle = !quizSel.shuffle; renderQuiz(); });
   document.getElementById('redlBtn').onclick = runDownload;
+
+  const findInput = document.getElementById('qFind');
+  const paintPicker = () => {
+    const kw = quizSel.find.trim().toLowerCase();
+    const matched = !kw ? pool : pool.filter(q =>
+      String(q.question_number || '') === kw ||
+      String(q.question_number || '').includes(kw) ||
+      (q.content || '').toLowerCase().includes(kw));
+    const box = document.getElementById('pickBox');
+
+    if (!matched.length){
+      box.innerHTML = '<p class="hint">찾는 문항이 없어요.</p>';
+      return;
+    }
+    // 검색어가 지문을 겨냥한 듯하면 목록으로, 아니면 번호 격자로
+    const asList = kw && kw.length >= 2 && !/^\d+$/.test(kw);
+    if (asList || matched.length > 150){
+      box.innerHTML = matched.slice(0, 40).map(q => {
+        const k = pool.indexOf(q);
+        return `<button class="hit" data-k="${k}">
+          <b>${esc([q.subject, q.exam, q.question_number && q.question_number + '번'].filter(Boolean).join(' · '))}</b><br>
+          ${esc((q.content || '').slice(0, 80))}${(q.content || '').length > 80 ? '…' : ''}</button>`;
+      }).join('') + (matched.length > 40 ? `<p class="hint">${matched.length}개 중 40개만 보여요. 더 좁혀보세요.</p>` : '');
+    } else {
+      box.innerHTML = `<div class="numgrid">${matched.map(q => {
+        const k = pool.indexOf(q);
+        const marked = notes.some(n => n.question_id === q.id);
+        return `<button data-k="${k}" class="${marked ? 'marked' : ''}"
+          title="${esc((q.content || '').slice(0, 60))}">${esc(q.question_number || (k + 1))}</button>`;
+      }).join('')}</div>
+      <p class="hint">빨간 점은 전에 틀려서 오답노트에 있는 문항이에요. 누르면 그 문제부터 풀립니다.</p>`;
+    }
+    box.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
+      startQuiz(pool, quizSel.mode, rangeLabel(), Number(b.dataset.k));
+    });
+  };
+  paintPicker();
+
+  let findTimer = null;
+  findInput.oninput = e => {
+    quizSel.find = e.target.value;
+    clearTimeout(findTimer);
+    findTimer = setTimeout(paintPicker, 150);
+  };
+  const clearBtn = document.getElementById('qClear');
+  if (clearBtn) clearBtn.onclick = () => { quizSel.find = ''; renderQuiz(); };
   document.getElementById('startBtn').onclick = () => {
     let list = quizPool().slice();
     if (quizSel.shuffle) list.sort(() => Math.random() - 0.5);
@@ -582,9 +667,11 @@ async function runDownload(){
 }
 
 /* ─────────────── 풀이 화면 ─────────────── */
-function startQuiz(list, mode, label){
+function startQuiz(list, mode, label, startAt = 0){
   if (!list.length) return toast('풀 문제가 없어요');
-  let i = 0, picked = null, graded = false;
+  let i = Math.min(Math.max(0, startAt), list.length - 1);
+  let picked = null, graded = false;
+  const gradedIdx = new Set();
   const answers = new Array(list.length).fill(null);
   setTabs(false);
 
@@ -594,10 +681,11 @@ function startQuiz(list, mode, label){
     const q = list[i];
     const chs = chsOf(q);
     picked = answers[i];
-    graded = mode === 'study' && picked !== null && q._shown === i;
+    graded = mode === 'study' && gradedIdx.has(i);
     app.innerHTML = `
       <div class="rv-bar">
         <button class="link" id="quitBtn">← 그만두기</button>
+        <button class="link" id="listBtn">목록</button>
         <span>${i+1} / ${list.length}</span>
         <div class="rv-track"><div class="rv-fill" style="width:${(i/list.length)*100}%"></div></div>
         <span class="pill">${mode === 'exam' ? '시험' : '해설'}</span>
@@ -622,6 +710,8 @@ function startQuiz(list, mode, label){
       if (confirm('풀이를 그만둘까요? 지금까지 푼 건 저장되지 않아요.')) { setTabs(true); renderQuiz(); }
     };
     document.getElementById('prevBtn').onclick = () => { if (i > 0){ i--; draw(); } };
+    document.getElementById('listBtn').onclick = openJump;
+    if (graded) paintGraded(false);
     app.querySelectorAll('.opt').forEach(b => b.onclick = () => {
       if (graded) return;
       picked = Number(b.dataset.k);
@@ -642,13 +732,17 @@ function startQuiz(list, mode, label){
 
   function gradeOne(){
     graded = true;
+    gradedIdx.add(i);
+    paintGraded(true);
+  }
+
+  function paintGraded(){
     const q = list[i];
-    q._shown = i;
-    const ok = picked === q.correct_answer;
+    const ok = answers[i] === q.correct_answer;
     app.querySelectorAll('.opt').forEach(b => {
       const k = Number(b.dataset.k);
       if (k === q.correct_answer) b.classList.add('correct');
-      else if (k === picked) b.classList.add('wrong');
+      else if (k === answers[i]) b.classList.add('wrong');
       b.setAttribute('aria-pressed','false');
     });
     document.getElementById('feedback').innerHTML =
@@ -656,6 +750,36 @@ function startQuiz(list, mode, label){
         ok ? '정답이에요' : `틀렸어요 · 정답은 ${q.correct_answer}번`}</div>` +
       (q.explanation ? `<div class="block"><h4>해설</h4>${esc(q.explanation)}</div>` : '');
     document.getElementById('nextBtn').textContent = nextLabel();
+  }
+
+  /* 풀이 중 아무 문항으로나 건너뛰기 */
+  function openJump(){
+    const scrim = document.createElement('div');
+    scrim.className = 'scrim';
+    scrim.innerHTML = `<div class="modal" role="dialog" aria-modal="true">
+      <h3>문제 목록</h3>
+      <p class="hint" style="margin:0 0 8px">누르면 그 문항으로 넘어갑니다.</p>
+      <div class="numgrid">${list.map((q, k) => {
+        const a = answers[k];
+        let cls = '';
+        if (a != null){
+          cls = (mode === 'study' && gradedIdx.has(k))
+            ? (a === q.correct_answer ? 'ok' : 'no') : 'done';
+        }
+        if (k === i) cls += ' cur';
+        return `<button data-k="${k}" class="${cls.trim()}">${esc(q.question_number || (k + 1))}</button>`;
+      }).join('')}</div>
+      <div class="modal-foot"><button class="btn sec" id="jClose">닫기</button></div>
+    </div>`;
+    document.body.appendChild(scrim);
+    const close = () => { scrim.remove(); document.removeEventListener('keydown', onEsc); };
+    const onEsc = e => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', onEsc);
+    scrim.onclick = e => { if (e.target === scrim) close(); };
+    scrim.querySelector('#jClose').onclick = close;
+    scrim.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
+      i = Number(b.dataset.k); close(); draw();
+    });
   }
 
   function advance(){
