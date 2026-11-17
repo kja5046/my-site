@@ -561,9 +561,8 @@ async function renderQuiz(){
     </div>
 
     <div class="toolbar" style="margin-top:4px">
-      <button class="btn" id="startBtn" ${pool.length ? '' : 'disabled'}>
-        ${rangeLabel()} ${pool.length}문항 중 ${quizSel.size ? Math.min(quizSel.size, pool.length) : pool.length}문항 풀기
-      </button>
+      <button class="btn" id="startBtn" ${pool.length ? '' : 'disabled'}>${
+        quizSel.size ? Math.min(quizSel.size, pool.length) : pool.length}문항 풀기</button>
       <button class="btn sec" id="redlBtn">문제 다시 받기</button>
     </div>
     <div id="dlBox"></div>
